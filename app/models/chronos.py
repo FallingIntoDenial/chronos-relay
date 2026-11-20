@@ -50,9 +50,8 @@ class Endpoint(Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     target_url: Mapped[str] = mapped_column(Text, nullable=False)
-    secret_key: Mapped[str] = mapped_column(String(64), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    crested_at: Mapped[datetime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
@@ -60,6 +59,8 @@ class Endpoint(Base):
     jobs: Mapped[list["Job"]] = relationship(
         back_populates="endpoint", cascade="all, delete-orphan"
     )
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    signing_secret: Mapped[str] = mapped_column(String(64), nullable=False)
 
 class Job(Base):
     __tablename__ = "jobs"
