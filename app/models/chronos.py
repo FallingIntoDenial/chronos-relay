@@ -116,3 +116,4 @@ class DeliveryLog(Base):
     )
 
     job: Mapped["Job"] = relationship(back_populates="delivery_logs")
+    

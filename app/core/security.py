@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 from typing import Any 
+import hmac 
 
 import jwt
 from pwdlib import PasswordHash
@@ -41,4 +42,12 @@ def hash_api_key(raw_key: str) ->  str:
     """Deterministically hash an incoming API key for database lookup."""
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
     
-
+def sign_webhook_payload(secret: str, timestamp: int, raw_body: str) -> str: 
+    """Compute an HMAC-SHA256, signature header value for an outgoing webhook."""
+    signed_content = f"{timestamp}.{raw_body}".encode("utf-8")
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        signed_content,
+        hashlib.sha256,
+    ).hexdigest()
+    return f"t={timestamp},v1={digest}"

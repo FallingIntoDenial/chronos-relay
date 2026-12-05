@@ -79,6 +79,6 @@ async def list_jobs(
     if endpoint_id is not None:
         stmt = stmt.where(Job.endpoint_id == endpoint_id)
 
-    result = await db.scalar(stmt)
+    result = await db.scalars(stmt)
     return list(result.all())
     

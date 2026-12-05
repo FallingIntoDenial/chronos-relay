@@ -54,7 +54,7 @@ async def update_endpoint(
     """Update an endpoint's URL, name, or active status."""
     endpoint = await db.scalar(
         select(Endpoint).where(
-            Endpoint.id == endpoint.id,
+            Endpoint.id == endpoint_id,
             Endpoint.user_id == current_user.id,
         )
     )
