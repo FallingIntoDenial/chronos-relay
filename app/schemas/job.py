@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Any
 import uuid
+from uuid import UUID 
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,5 +28,17 @@ class JobResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class DeliveryLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    job_id: UUID 
+    attempt_number: int
+    http_status: int | None = None 
+    latency_ms: int | None = None 
+    response_body: str | None = None 
+    error_message: str | None = None 
+    attempted_at: datetime 
 
     

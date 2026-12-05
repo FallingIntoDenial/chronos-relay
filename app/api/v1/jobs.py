@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-import uuid 
+import uuid
+from uuid import UUID  
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status 
 from sqlalchemy import select
@@ -7,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_api_key_user, get_current_user
 from app.core.database import get_db
-from app.models.chronos import Endpoint, Job, User
-from app.schemas.job import JobCreate, JobResponse
+from app.models.chronos import DeliveryLog, Endpoint, Job, User
+from app.schemas.job import DeliveryLogResponse, JobCreate, JobResponse
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
@@ -81,4 +82,58 @@ async def list_jobs(
 
     result = await db.scalars(stmt)
     return list(result.all())
+
+async def _get_owned_job(job_id: UUID, current_user: User, db: AsyncSession) -> Job:
+    """Fetch a job and verify it belongs to one of the authenticated user's endpoints."""
+    stmt = (
+        select(Job)
+        .join(Endpoint, Job.endpoint_id == Endpoint.id)
+        .where(Job.id == job_id, Endpoint.user_id == current_user.id)
+    )
+    job = await db.scalar(stmt)
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+    return job 
+
+@router.get("/{job_id}/logs", response_model=list[DeliveryLogResponse])
+async def list_job_delivery_logs(
+    job_id: UUID,
+    current_user: User = Depends(get_api_key_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DeliveryLog]:
+    """Return the chronological delivery attempt audit trail for a job."""
+    job = await _get_owned_job(job_id, current_user, db)
+    stmt = (
+        select(DeliveryLog)
+        .where(DeliveryLog.job_id == job.id)
+        .order_by(DeliveryLog.attempt_number.asc())
+    )
+    result = await db.scalars(stmt)
+    return list(result.all())
+
+@router.post("/{job_id}/retry", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+async def retry_job(
+    job_id: UUID,
+    current_user: User = Depends(get_api_key_user),
+    db: AsyncSession = Depends(get_db),
+) -> Job:
+    """Re-enqueue a DEAD or FAILED job for immediate delivery."""
+    job = await _get_owned_job(job_id, current_user, db)
+
+    if job.status in {"PENDING", "RUNNING"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot retry job while status is {job.status}",
+        )
+
+    job.status = "PENDING"
+    job.attempt_count = 0
+    job.next_run_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(job)
+    return job 
     
