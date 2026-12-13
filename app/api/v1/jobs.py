@@ -39,15 +39,21 @@ async def ingest_job(
         )
     #2. Enforce idempotency key if an idempotency key is provided 
     if payload.idempotency_key:
-        exisitng_job = await db.scalar(
+        existing_job = await db.scalar(
             select(Job).where(
                 Job.endpoint_id == endpoint.id,
                 Job.idempotency_key == payload.idempotency_key,
             )
         )
-        if exisitng_job is not None:
+        if existing_job is not None:
+            if existing_job.payload != payload.payload:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Idempotency key already used with a different payload.",
+                )
             response.status_code = status.HTTP_200_OK
-            return exisitng_job
+            return existing_job
+
 
     #3 Enqueue the job into Postgres (202 Accepted)
     run_time = payload.scheduled_at or datetime.now(timezone.utc)
@@ -58,6 +64,7 @@ async def ingest_job(
         next_run_at=run_time,
         idempotency_key=payload.idempotency_key,
     )
+    
     db.add(job)
     await db.commit()
     await db.refresh(job)
@@ -117,6 +124,7 @@ async def list_job_delivery_logs(
 @router.post("/{job_id}/retry", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_job(
     job_id: UUID,
+    force: bool = False,
     current_user: User = Depends(get_api_key_user),
     db: AsyncSession = Depends(get_db),
 ) -> Job:
@@ -127,6 +135,12 @@ async def retry_job(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot retry job while status is {job.status}",
+        )
+
+    if job.status == "SUCCEEDED" and not force:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Job already succeeded. Pass ?force=true to explicity replay it.",
         )
 
     job.status = "PENDING"
