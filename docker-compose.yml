@@ -1,0 +1,21 @@
+services:
+  api:
+    build: .
+    container_name: chronos-api
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    command: > 
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    restart: unless-stopped
+  
+  worker:
+    build: . 
+    container_name: chronos-worker
+    env_file:
+      - .env
+    command: ["python", "-m", "app.worker.engine"]
+    depends_on:
+      - api
+    restart: unless-stopped
