@@ -1,49 +1,53 @@
-name: CI 
+name: CI
 
 on:
   push:
-    branches:
-    0: main
-  pull_request: 
-    branches: 
-    0: main
+    branches: ["main", "feat/database-models"]
+  pull_request:
+    branches: ["main"]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+
     services:
-      postgres: 
+      postgres:
         image: postgres:16
         env:
           POSTGRES_USER: chronos
-          POSTRGRES_PASSWORD: chronos_test_password
+          POSTGRES_PASSWORD: chronos_test_password
           POSTGRES_DB: chronos_test
         ports:
-        0: 5432:5432   
-        options: --health-cmd "pg_isready -U chronos -d chronos_test" --health-interval 10s --health-timeout 5s --health-retries 5
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chronos -d chronos_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     env:
       DATABASE_URL: postgresql+asyncpg://chronos:chronos_test_password@localhost:5432/chronos_test
       SECRET_KEY: ci-test-secret-key-not-used-in-production
       ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: 60
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+
     steps:
-    0:
-      name: Checkout Repository
-      uses: actions/checkout@v4
-    1:
-      name: Install uv
-      uses: astra-sh/setup-uv@v5
-      with:
-        enable-cache: true 
-    2:
-      name: Set up Python 3.12
-      run: uv python install 3.12
-    3:
-      name: Install dependencies
-      run: uv sync --frozen --no-install-project
-    4:
-      name: Run database migrations 
-      run: uv run --no-sync alembic upgrade head 
-    5:
-      name: Run pytest
-      run: uv run --no-sync pytest -v
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-install-project
+
+      - name: Run database migrations
+        run: uv run --no-sync alembic upgrade head
+
+      - name: Run pytest
+        run: uv run --no-sync pytest -v
