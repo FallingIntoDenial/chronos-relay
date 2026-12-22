@@ -27,7 +27,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+asyncpg://chronos:chronos_test_password@localhost:5432/chronos_test
-      SECRET_KEY: ci-test-secret-key-not-used-in-production
+      JWT_SECRET_KEY: ci-test-secret-key-not-used-in-production
       ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"
 
