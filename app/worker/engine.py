@@ -4,6 +4,8 @@ import json
 import logging 
 import random
 import time 
+import sys 
+import signal 
 
 import httpx
 from sqlalchemy import select 
@@ -97,20 +99,45 @@ async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
         db_job.attempt_count = attempt_num
         if succeeded:
             db_job.status = "SUCCEEDED"
-            logger.info("Job %s succeeded (HTTP %s in %sms)", db_job.id, http_status, latency_ms)
+            logger.info(
+                "Job delivered sucessfully",
+                extra ={
+                    "job_id": str(job.id),
+                    "endpoint_id": str(job.endpoint.id),
+                    "status": "SUCCEEDED",
+                    "status_code": http_status,
+                    "attempt": attempt_num,
+                },
+            )
+            
         elif attempt_num >= db_job.max_attempts:
             db_job.status = "DEAD"
-            logger.warning("Job %s moved to DEAD after %s attempts", db_job.id ,  attempt_num)
+            logger.error(
+                "Job exhausted many attempts and moved to DLQ",
+                extra={
+                    "job_id": str(db_job.id),
+                    "endpoint_id": str(job.endpoint.id),
+                    "status": "DEAD",
+                    "status_code": http_status,
+                    "attempt": attempt_num,
+                    "error": error_message,
+                },
+            )
+
         else: 
             db_job.status = "FAILED"
             db_job.next_run_at = datetime.now(timezone.utc) + compute_backoff(attempt_num)
             logger.warning(
-                "Job %s failed (HTTPS %s); rety %s/%s scheduled at %s.",
-                db_job.id,
-                http_status,
-                attempt_num,
-                db_job.max_attempts,
-                db_job.next_run_at.isoformat(),
+                "Job delivery failed; scheduled retry",
+                extra={
+                    "job_id": str(job.id),
+                    "endpoint_id": str(job.endpoint.id),
+                    "status": job.status,
+                    "status_code": http_status,
+                    "attempt": attempt_num,
+                    "next_run_at": job.next_run_at.isoformat() if job.next_run_at else None,
+                    "   error": error_message,
+                        },
             )
 
         log_entry = DeliveryLog(
@@ -124,20 +151,68 @@ async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
         db.add(log_entry)
         await db.commit()
 
-async def run_worker() -> None: 
+async def run_worker(poll_interval: float = 2.0) -> None: 
+    stop_event = asyncio.Event()
+
     """Main polling loop for the Chronos background delivery worker."""
+    def _handler_shutdown(sig_name: str) -> None:
+        logger.info(f"Received {sig_name}, finishing current cycle and shutting down")
+        stop_event.set()
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _handler_shutdown, sig.name)
+        except NotImplementedError:
+            # Window fallback (ProactorEventLoop does not support add_signal_handler)
+            signal.signal(sig, lambda s, _f, name=sig.name: loop.call_soon_threadsafe(_handler_shutdown, name))
+
     logger.info("Chronos worker started. Polling every %.1fs...", POLL_INTERVAL_SECONDS)
+
     async with httpx.AsyncClient() as client:
-        while True:
+        while not stop_event.is_set():
             try:
                 jobs = await claim_due_jobs()
                 if jobs:
                     await asyncio.gather(*(deliver_job(client, job) for job in jobs))
-                else: 
-                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    continue    
             except Exception:
                 logger.exception("Unexpected error in worker loop")
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=POLL_INTERVAL_SECONDS)
+            except asyncio.TimeoutError:
+                pass
+    logger.info("Chronos worker shut down cleanly")
+
+class JsonFormatter(logging.Formatter):
+    """Format log records as single-line JSON for Docker/log aggregators."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        log_entry ={
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        #Attach optional structured context fields if provided via extra={}
+        for field in ("job_id", "endpoint_id", "status", "status_code", "attempt", "next_run_at", "error"):
+            if hasattr(record, field):
+                log_entry[field] = getattr(record, field)
+        if record.exc_info:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_entry)
+
+def configure_logging() -> logging.Logger:
+    logger = logging.getLogger("chronos.worker")
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(JsonFormatter())
+        logger.addHandler(handler)
+    logger.propagate = False
+    return logger
+
+logger = configure_logging()
 
 if __name__ == "__main__":
     asyncio.run(run_worker())
