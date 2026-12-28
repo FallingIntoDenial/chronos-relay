@@ -140,7 +140,7 @@ async def retry_job(
     if job.status == "SUCCEEDED" and not force:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Job already succeeded. Pass ?force=true to explicity replay it.",
+            detail="Job already succeeded. Pass ?force=true to explicitly replay it.",
         )
 
     job.status = "PENDING"

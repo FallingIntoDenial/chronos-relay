@@ -24,7 +24,7 @@ class JobStatus(StrEnum):
     RUNNING = "RUNNING"
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
-    DEAD_LETTER = "DEAD_LETTER"
+    DEAD = "DEAD"
 
 class User(Base):
     __tablename__ = "users"
@@ -67,7 +67,7 @@ class Job(Base):
     __table_args__ = (
         UniqueConstraint("endpoint_id", "idempotency_key", name="uq_endpoint_idempotency"),
         CheckConstraint(
-            "status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'DEAD_LETTER')",
+            "status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'DEAD')",
             name="ck_jobs_status",
         ),
         Index(

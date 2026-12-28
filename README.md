@@ -12,4 +12,4 @@ An asynchronous distributed job scheduler and webhook delivery engine built with
 ## Quickstart (Docker Compose)
 1. Copy '.env.example' to '.env' and fill in your PostgreSQL connection string and 'SECRET_KEY': 
 '''bash
-cp .env.example .env
+cp .env.example .e

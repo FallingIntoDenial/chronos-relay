@@ -10,6 +10,7 @@ import signal
 import httpx
 from sqlalchemy import select 
 from sqlalchemy.orm import selectinload
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import AsyncSessionLocal
 from app.core.security import sign_webhook_payload
@@ -31,16 +32,16 @@ def compute_backoff(attempt: int) -> timedelta:
     jitter = random.uniform(0, 0.2 * base_seconds)
     return timedelta(seconds=base_seconds + jitter)
 
-async def claim_due_jobs(batch_size: int = BATCH_SIZE) -> list[Job]:
+async def claim_due_jobs(batch_size: int = BATCH_SIZE, session_factory: async_sessionmaker[AsyncSession] = AsyncSessionLocal) -> list[Job]:
     """Atomically claim due PENDING/FAILED jobs using FOR UPDATE SKIP LOCKED."""
     now = datetime.now(timezone.utc)
-    async with AsyncSessionLocal() as db:
+    async with session_factory() as db:
         stmt = (
             select(Job)
             .join(Endpoint, Job.endpoint_id == Endpoint.id)
             .options(selectinload(Job.endpoint))
             .where(
-                Job.status.in_(["PENDING", "FAILED "]),
+                Job.status.in_(["PENDING", "FAILED"]),
                 Job.next_run_at <= now,
                 Endpoint.is_active.is_(True),
             )
@@ -54,7 +55,7 @@ async def claim_due_jobs(batch_size: int = BATCH_SIZE) -> list[Job]:
         await db.commit()
         return jobs 
 
-async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
+async def deliver_job(client: httpx.AsyncClient, job: Job, session: AsyncSession | None = None) -> None:
     """Send a single signed webhook HTTP POST and record the outcome + retry state."""
     raw_body = json.dumps(job.payload, separators=(",", ":"))
     timestamp = int(time.time())
@@ -90,8 +91,8 @@ async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
     except httpx.RequestError as exc:
         error_message = f"RequestError: {exc}"[:1000]
     latency_ms = int((time.perf_counter() - start_perf) * 1000)
-
-    async with AsyncSessionLocal() as db:
+    
+    async def _record_outcome(db: AsyncSession) -> None:
         db_job = await db.scalar(select(Job).where(Job.id == job.id))
         if db_job is None:
             return
@@ -136,7 +137,7 @@ async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
                     "status_code": http_status,
                     "attempt": attempt_num,
                     "next_run_at": job.next_run_at.isoformat() if job.next_run_at else None,
-                    "   error": error_message,
+                    "error": error_message,
                         },
             )
 
@@ -150,6 +151,12 @@ async def deliver_job(client: httpx.AsyncClient, job: Job ) -> None:
         )
         db.add(log_entry)
         await db.commit()
+
+    if session is not None:
+        await _record_outcome(session)
+    else:
+        async with AsyncSessionLocal() as db:
+            await _record_outcome(db)
 
 async def run_worker(poll_interval: float = 2.0) -> None: 
     stop_event = asyncio.Event()
