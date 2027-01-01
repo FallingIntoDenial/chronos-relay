@@ -1,11 +1,11 @@
-import uuid     
-from datetime import datetime 
-from enum import StrEnum 
+import uuid
+from datetime import datetime
+from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
-    CheckConstraint, 
-    DateTime, 
+    CheckConstraint,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -14,10 +14,11 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID 
-from sqlalchemy.orm import Mapped, mapped_column, relationship 
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+
 
 class JobStatus(StrEnum):
     PENDING = "PENDING"
@@ -25,6 +26,7 @@ class JobStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
     DEAD = "DEAD"
+
 
 class User(Base):
     __tablename__ = "users"
@@ -40,6 +42,7 @@ class User(Base):
     endpoints: Mapped[list["Endpoint"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
 
 class Endpoint(Base):
     __tablename__ = "endpoints"
@@ -62,6 +65,7 @@ class Endpoint(Base):
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signing_secret: Mapped[str] = mapped_column(String(64), nullable=False)
 
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
@@ -73,7 +77,7 @@ class Job(Base):
         Index(
             "idx_jobs_pollable",
             "next_run_at",
-            postgresql_where=(mapped_column("status") == "PENDING"),    
+            postgresql_where=(mapped_column("status") == "PENDING"),
         ),
     )
 
@@ -99,6 +103,7 @@ class Job(Base):
         back_populates="job", cascade="all, delete-orphan"
     )
 
+
 class DeliveryLog(Base):
     __tablename__ = "delivery_logs"
 
@@ -116,4 +121,3 @@ class DeliveryLog(Base):
     )
 
     job: Mapped["Job"] = relationship(back_populates="delivery_logs")
-    

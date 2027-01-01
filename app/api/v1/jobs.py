@@ -1,17 +1,18 @@
-from datetime import datetime, timezone
 import uuid
-from uuid import UUID  
+from datetime import UTC, datetime
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status 
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_api_key_user, get_current_user
+from app.api.deps import get_api_key_user, get_current_user, get_authenticated_user
 from app.core.database import get_db
 from app.models.chronos import DeliveryLog, Endpoint, Job, User
 from app.schemas.job import DeliveryLogResponse, JobCreate, JobResponse
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
+
 
 @router.post("", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 async def ingest_job(
@@ -29,15 +30,13 @@ async def ingest_job(
     )
     if endpoint is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Target endpoint not Found."
+            status_code=status.HTTP_404_NOT_FOUND, detail="Target endpoint not Found."
         )
     if not endpoint.is_active:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Target endpoint is currently disabled." 
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Target endpoint is currently disabled."
         )
-    #2. Enforce idempotency key if an idempotency key is provided 
+    # 2. Enforce idempotency key if an idempotency key is provided
     if payload.idempotency_key:
         existing_job = await db.scalar(
             select(Job).where(
@@ -54,9 +53,8 @@ async def ingest_job(
             response.status_code = status.HTTP_200_OK
             return existing_job
 
-
-    #3 Enqueue the job into Postgres (202 Accepted)
-    run_time = payload.scheduled_at or datetime.now(timezone.utc)
+    # 3 Enqueue the job into Postgres (202 Accepted)
+    run_time = payload.scheduled_at or datetime.now(UTC)
     job = Job(
         endpoint_id=endpoint.id,
         payload=payload.payload,
@@ -64,22 +62,23 @@ async def ingest_job(
         next_run_at=run_time,
         idempotency_key=payload.idempotency_key,
     )
-    
+
     db.add(job)
     await db.commit()
     await db.refresh(job)
-    return job 
+    return job
+
 
 @router.get("", response_model=list[JobResponse])
 async def list_jobs(
     endpoint_id: uuid.UUID | None = None,
     current_user: User = Depends(get_current_user),
-    db : AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> list[Job]:
     """List ingested Jobs acrross all the endpoints owned by the dashboard owners."""
     stmt = (
         select(Job)
-        .join(Endpoint, Job.endpoint_id == Endpoint.id )
+        .join(Endpoint, Job.endpoint_id == Endpoint.id)
         .where(Endpoint.user_id == current_user.id)
         .order_by(Job.created_at.desc())
         .limit(50)
@@ -89,6 +88,7 @@ async def list_jobs(
 
     result = await db.scalars(stmt)
     return list(result.all())
+
 
 async def _get_owned_job(job_id: UUID, current_user: User, db: AsyncSession) -> Job:
     """Fetch a job and verify it belongs to one of the authenticated user's endpoints."""
@@ -103,7 +103,8 @@ async def _get_owned_job(job_id: UUID, current_user: User, db: AsyncSession) -> 
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job not found",
         )
-    return job 
+    return job
+
 
 @router.get("/{job_id}/logs", response_model=list[DeliveryLogResponse])
 async def list_job_delivery_logs(
@@ -121,11 +122,12 @@ async def list_job_delivery_logs(
     result = await db.scalars(stmt)
     return list(result.all())
 
+
 @router.post("/{job_id}/retry", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_job(
     job_id: UUID,
     force: bool = False,
-    current_user: User = Depends(get_api_key_user),
+    current_user: User = Depends(get_authenticated_user),
     db: AsyncSession = Depends(get_db),
 ) -> Job:
     """Re-enqueue a DEAD or FAILED job for immediate delivery."""
@@ -145,9 +147,8 @@ async def retry_job(
 
     job.status = "PENDING"
     job.attempt_count = 0
-    job.next_run_at = datetime.now(timezone.utc)
+    job.next_run_at = datetime.now(UTC)
 
     await db.commit()
     await db.refresh(job)
-    return job 
-    
+    return job

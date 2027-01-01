@@ -1,5 +1,6 @@
-from fastapi import FastAPI, Depends, HTTPException, status 
-from sqlalchemy import text 
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
@@ -13,9 +14,18 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth_router, prefix="/api/v1")
-app.include_router(endpoints_router, prefix="/api/v1" )
+app.include_router(endpoints_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
+
 
 @app.get("/health", tags=["System"])
 async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
@@ -27,5 +37,3 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
             detail="Database connection failed.",
         ) from exc
     return {"status": "ok", "database": "connected"}
-
-

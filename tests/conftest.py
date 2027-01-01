@@ -1,21 +1,18 @@
+import uuid
 from collections.abc import AsyncGenerator
-from datetime import datetime, timezone, timedelta
-import uuid 
+from datetime import UTC, datetime, timedelta
 
-from httpx import ASGITransport, AsyncClient
-import pytest 
+import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.database import get_db
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.security import create_access_token
 from app.main import app
 from app.models import Endpoint, Job, User
-from app.core.security import create_access_token
-from app.worker import engine 
-from app.core.database import AsyncSessionLocal 
-
 
 test_engine = create_async_engine(
     settings.DATABASE_URL,
@@ -23,10 +20,12 @@ test_engine = create_async_engine(
     connect_args={"timeout": 30},
 )
 
+
 @pytest.fixture
 def auth_header(test_user) -> dict[str, str]:
     token = create_access_token(subject=str(test_user.id))
     return {"Authorization": f"Bearer {token}"}
+
 
 @pytest.fixture
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
@@ -39,11 +38,12 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
         finally:
             await session.close()
             await trans.rollback()
-            
+
 
 @pytest.fixture
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     """Provide an async FastAPI test client wired to the rolled-back session"""
+
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -53,10 +53,11 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield ac
     app.dependency_overrides.clear()
 
+
 @pytest.fixture
 async def auth_context(client: AsyncClient) -> dict[str, str]:
     """Register an isolated test user, obtain a JWT, and mint an X-API-Key."""
-    unique_email =  f"test_{uuid.uuid4().hex[:8]}@chronos.dev"
+    unique_email = f"test_{uuid.uuid4().hex[:8]}@chronos.dev"
     password = "TestPassword123!"
 
     reg_resp = await client.post(
@@ -81,6 +82,7 @@ async def auth_context(client: AsyncClient) -> dict[str, str]:
 
     return {"token": token, "api_key": api_key, "email": unique_email}
 
+
 @pytest_asyncio.fixture
 async def async_client(db_session):
     async def override_get_db():
@@ -91,11 +93,12 @@ async def async_client(db_session):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
     app.dependency_overrides.clear()
-    
+
+
 @pytest_asyncio.fixture
 async def test_endpoint(db_session, test_user):
     endpoint = Endpoint(
-        id = uuid.uuid4(),
+        id=uuid.uuid4(),
         user_id=test_user.id,
         name="Test Endpoint",
         target_url="https://example.com/webhook",
@@ -105,18 +108,19 @@ async def test_endpoint(db_session, test_user):
     db_session.add(endpoint)
     await db_session.commit()
     await db_session.refresh(endpoint)
-    return endpoint 
+    return endpoint
+
 
 @pytest_asyncio.fixture
 async def make_job(db_session):
     async def _make_job(
-            *,
-            endpoint_id,
-            status: str = "PENDING",
-            payload: dict | None = None ,
-            attempt_count: int = 0,
-            max_attempts: int = 3,
-            next_run_at: datetime | None = None, 
+        *,
+        endpoint_id,
+        status: str = "PENDING",
+        payload: dict | None = None,
+        attempt_count: int = 0,
+        max_attempts: int = 3,
+        next_run_at: datetime | None = None,
     ) -> Job:
         job = Job(
             id=uuid.uuid4(),
@@ -125,13 +129,15 @@ async def make_job(db_session):
             payload=payload or {"event": "test_ping"},
             attempt_count=attempt_count,
             max_attempts=max_attempts,
-            next_run_at=next_run_at or (datetime.now(timezone.utc) - timedelta(seconds=1)),
+            next_run_at=next_run_at or (datetime.now(UTC) - timedelta(seconds=1)),
         )
         db_session.add(job)
         await db_session.commit()
         await db_session.refresh(job)
-        return job 
+        return job
+
     return _make_job
+
 
 @pytest_asyncio.fixture
 async def test_user(db_session):

@@ -21,6 +21,7 @@ from app.schemas.auth import (
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
+
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(payload: UserCreate, db: AsyncSession = Depends(get_db)) -> User:
     """Register a new dashboard user."""
@@ -28,7 +29,7 @@ async def register_user(payload: UserCreate, db: AsyncSession = Depends(get_db))
     if existing_user is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists."
+            detail="An account with this email already exists.",
         )
 
     user = User(
@@ -39,6 +40,7 @@ async def register_user(payload: UserCreate, db: AsyncSession = Depends(get_db))
     await db.commit()
     await db.refresh(user)
     return user
+
 
 @router.post("/login", response_model=TokenResponse)
 async def login_user(payload: UserLogin, db: AsyncSession = Depends(get_db)) -> TokenResponse:
@@ -54,10 +56,12 @@ async def login_user(payload: UserLogin, db: AsyncSession = Depends(get_db)) -> 
     token = create_access_token(subject=user.id)
     return TokenResponse(access_token=token)
 
+
 @router.get("/me", response_model=UserResponse)
 async def read_current_user(current_user: User = Depends(get_current_user)) -> User:
     """Return the profile of the current authetnticated user."""
     return current_user
+
 
 @router.post("/api-key", response_model=ApiKeyResponse)
 async def rotate_api_key(

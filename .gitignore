@@ -13,3 +13,8 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+#Frontend
+frontend/node_moudles/
+frontend/.env
+frontend/dist/

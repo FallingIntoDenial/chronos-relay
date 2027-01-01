@@ -45,6 +45,12 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --no-install-project
+      
+      - name: Lint and check formatting
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff foramt --check .ruff 
+
 
       - name: Run database migrations
         run: uv run --no-sync alembic upgrade head
